@@ -12,9 +12,11 @@ Choose the platform ZIP from the release assets. GitHub's **Code → Download ZI
 
 ## Native macOS desktop
 
-Build a single Apple Silicon + Intel app for macOS 13 or later. SwiftUI and AppKit provide the settings window, menu bar and click-through desktop layer. The system WebKit renders the same offline clock, with 14 materials and 12 choreographies. Choose the primary display or all displays. The app uses a separate preferences domain and an optional system login item.
+Build a single Apple Silicon + Intel app for macOS 13 or later. SwiftUI and AppKit provide the settings window, menu bar and click-through desktop layer. Core Animation moves the hands and blends the metal highlights, with all 14 materials and 12 choreographies available offline. Choose the primary display or all displays. The app uses a separate preferences domain and an optional system login item.
 
-On a Mac with Xcode Command Line Tools, Node.js 22.12+ and Python 3, run the following from the repository root. These commands need no npm dependencies.
+**ProMotion** works by default. Each display requests its own refresh rate during motion, up to 120 FPS on a 120 Hz MacBook display on either battery or AC. macOS controls the actual cadence. The clock stops requesting frames when the hands settle. You can also select a manual rate or Eco mode.
+
+On a Mac with Xcode Command Line Tools (macOS 14 SDK or later), Node.js 22.12+ and Python 3, run the following from the repository root. These commands need no npm dependencies.
 
 ```sh
 npm run build:macos:native
@@ -23,7 +25,7 @@ open "build/macos-native/ClockClock24-macOS/ClockClock 24.app"
 
 The build writes `release/ClockClock24-3.0.0-macOS-universal.zip`, a SHA-256 checksum and a file manifest. Move the app to Applications before opting into launch at login. Use **C** for settings, **D** to play a choreography and **F** for full screen. Closing the window leaves the menu-bar clock running. Quit from the menu bar to restore the desktop.
 
-Local builds use an ad hoc signature by default. Public distribution needs Developer ID signing and [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). See [Mac instructions in Chinese](docs/macOS原生版使用说明.txt). Run `npm run test:macos` in a logged-in graphical session to exercise the native app with isolated preferences and a simulated login service.
+Local builds use an ad hoc signature by default. Public distribution needs Developer ID signing and [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). See [Mac instructions in Chinese](docs/macOS原生版使用说明.txt). Run `npm run test:macos` in a logged-in graphical session to exercise the native app with isolated preferences and a simulated login service. On macOS 14 or later, `npm run profile:macos` samples presentation-layer angles and frame intervals on the desktop.
 
 ## Existing Electron and Wallpaper Engine editions
 

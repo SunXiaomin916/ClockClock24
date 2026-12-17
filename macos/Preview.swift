@@ -50,7 +50,8 @@ struct Preview: View {
                     HStack(spacing: 18) {
                         Button(action: demo) {
                             Label("播放编舞", systemImage: "play.fill").labelStyle(.titleAndIcon)
-                        }.help("播放一次编舞 (D)")
+                        }.disabled(settings.energy.minimal)
+                        .help(settings.energy.minimal ? "系统正在减少动态效果" : "播放一次编舞 (D)")
                         Spacer()
                         if !settings.inspector {
                             Button { settings.inspector = true } label: {

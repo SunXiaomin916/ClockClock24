@@ -5,7 +5,8 @@ ClockClock 24 3.0.0
 Windows-x64.zip：完整解压，双击 ClockClock24.exe。
 macOS-universal.zip：原生通用版，支持 macOS 13+ 的 Apple Silicon 与 Intel。
   在 Mac 上运行 npm run build:macos:native 生成。解压后直接将 App 拖入“应用程序”。
-  从菜单栏时钟图标打开设置，可选择主显示器或所有显示器。详见 docs/macOS原生版使用说明.txt。
+  从菜单栏时钟图标打开设置，可选择主显示器或所有显示器。
+  动画帧率默认跟随显示器，支持 ProMotion。按 D 播放一次编舞。详见 docs/macOS原生版使用说明.txt。
 macOS-arm64.zip：旧版 Electron，Apple Silicon Mac，macOS 13+。
 macOS-x64.zip：旧版 Electron，Intel Mac，macOS 13+。
   以上两个 Electron 分包完整解压后运行“安装到应用程序.command”，以后从个人 Applications 打开。

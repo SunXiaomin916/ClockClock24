@@ -7,7 +7,7 @@ struct Launcher {
         app.setActivationPolicy(.accessory)
         do {
             let settings = ClockSettings(catalog: try Catalog.load())
-            let controller = AppController(settings: settings)
+            let controller = try AppController(settings: settings)
             app.delegate = controller
             withExtendedLifetime(controller) { app.run() }
         } catch {

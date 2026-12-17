@@ -97,7 +97,23 @@ struct Inspector: View {
                     }
                     options("编舞曲目", "choreography", appearance.choreography)
                         .disabled(settings.preferences.appearance.mode == "quiet")
-                    options("帧率上限", "fps", appearance.fps, suffix: " FPS")
+                    VStack(alignment: .leading, spacing: 5) {
+                        row("动画帧率") {
+                            Picker("动画帧率", selection: appearance.fps) {
+                                Text("跟随显示器").tag("auto")
+                                Text("省电").tag("eco")
+                                Divider()
+                                ForEach((catalog.options["fps"] ?? []).filter {
+                                    (Int($0) ?? Int.max) <= settings.display.maximum || ($0 == appearance.wrappedValue.fps && Int($0) != nil)
+                                }, id: \.self) {
+                                    Text($0 + " FPS").tag($0)
+                                }
+                            }
+                        }
+                        Text(settings.energy.description(appearance.wrappedValue.fps, display: settings.display))
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    .help("跟随显示器时，接电和电池供电都支持 ProMotion。静止时自动停绘。省电模式在换分钟时只转动需要变化的指针。")
                     toggle("缓慢漂移", appearance.drift)
                     Divider().padding(.vertical, 3)
                     Text("桌面").fontWeight(.semibold)

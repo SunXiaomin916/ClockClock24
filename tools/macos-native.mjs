@@ -1,6 +1,6 @@
 /** Build on macOS with the system SDK, the existing web assets and no npm dependencies. */
 import {execFileSync} from 'node:child_process';
-import {copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import config from '../js/config.js';
@@ -21,16 +21,33 @@ const binary = join(contents, 'MacOS', 'ClockClock24');
 const run = (program, args, opts = {}) => execFileSync(program, args, {stdio:'inherit', ...opts});
 rmSync(output, {recursive:true, force:true});
 mkdirSync(dirname(binary), {recursive:true});
-mkdirSync(join(resources, 'Web'), {recursive:true});
-for (const file of ['index.html', 'css', 'js']) cpSync(file, join(resources, 'Web', file), {recursive:true});
+mkdirSync(join(resources, 'Scripts'), {recursive:true});
+for (const script of ['glyphs.js', 'choreography.js', 'motion.js']) {
+  copyFileSync(join('js',script), join(resources,'Scripts',script));
+}
+// WebKit runs in the build helper only. The wallpaper itself uses native layers.
+const artwork = join(resources, 'Artwork');
+const exporter = join(output,'make-artwork');
+run('xcrun', ['--sdk','macosx','swiftc','tools/macos-artwork.swift','-o',exporter]);
+run(exporter, [artwork], {timeout:120000});
+const manifest = JSON.parse(readFileSync(join(artwork,'manifest.json'), 'utf8'));
+rmSync(join(artwork,'manifest.json'));
 for (const file of ['icon.icns','trayTemplate.png']) copyFileSync(join('desktop/assets', file), join(resources, file));
 
 // The inspector and the renderer must offer exactly the same choices.
 const catalog = {
-  defaults: config.DEFAULT, options: config.OPTIONS, patterns: choreography.LABELS,
+  defaults: {...config.DEFAULT, fps:'auto'},
+  options: {...config.OPTIONS, fps:['auto', 'eco', ...config.OPTIONS.fps]},
+  patterns: choreography.LABELS,
+  metals: Object.fromEntries(['silver','gold'].map(name => {
+    const {image, frames, columns} = manifest['atlas-'+name];
+    return [name, {image, frames:Number(frames), columns:Number(columns)}];
+  })),
   themes: config.OPTIONS.theme.map(id => {
-    const {bg, panel, panelHi, hole, hand, hand2} = config.THEMES[id];
-    return {id, name:config.THEME_LABELS[id], bg, panel, panelHi, hole, hand, hand2};
+    const {bg, halo, panel, panelHi, hole, hand, hand2, bright, metals} = config.THEMES[id];
+    const assets = manifest[id];
+    if (!assets?.plate || [0,1].some(i => metals?.[i] ? !assets.shadow : !assets[i])) throw new Error('Incomplete artwork: '+id);
+    return {id, name:config.THEME_LABELS[id], bg, halo, panel, panelHi, hole, hand, hand2, bright, metals, assets};
   })
 };
 writeFileSync(join(resources, 'Catalog.json'), JSON.stringify(catalog));
@@ -48,7 +65,7 @@ run('/usr/bin/plutil', ['-lint',plist]);
 
 const swift = readdirSync('macos').filter(f => f.endsWith('.swift') && (!tests || f !== 'Launcher.swift'))
   .sort().map(f => join('macos', f));
-if (tests) swift.push('tests/macos.swift');
+if (tests) swift.push('tests/macos.swift','tests/macos-rate.swift');
 const architectures = tests ? [process.arch === 'arm64' ? 'arm64' : 'x86_64'] : ['arm64', 'x86_64'];
 // Some Apple Silicon-only toolchains omit the Intel slice of the optional Swift 5.9
 // back-deployment library. This target uses no variadic generics. Verify that below.
@@ -73,7 +90,7 @@ const identity = !tests && process.env.CC24_SIGN_IDENTITY || '-';
 run('/usr/bin/codesign', ['--force','--sign',identity, ...(identity === '-' ? [] : ['--timestamp','--options','runtime']), app]);
 run('/usr/bin/codesign', ['--verify','--deep','--strict','--verbose=2',app]);
 if (tests) {
-  run(binary, ['--autostart'], {timeout:120000});
+  run(binary, ['--autostart', ...(process.argv.includes('--profile') ? ['--profile'] : [])], {timeout:120000});
 } else {
   copyFileSync('docs/macOS原生版使用说明.txt',join(stage,'使用说明.txt'));
   if (process.env.CC24_SKIP_ARCHIVES !== '1') {

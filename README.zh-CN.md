@@ -2,11 +2,13 @@
 
 简体中文 · [English](README.md)
 
-24 个钟面、48 根指针组成的离线动态时钟，显示本机 HH:mm。保留 14 款材质、12 组编舞、Quiet／Medium／Active、六档帧率、12/24 小时、尺寸和漂移设置。首次默认 60 FPS。视觉参考 Humans since 1982，代码与编舞为独立实现，非官方产品。
+24 个钟面、48 根指针组成的离线动态时钟，显示本机 HH:mm。保留 14 款材质、12 组编舞、Quiet／Medium／Active、六档帧率、12/24 小时、尺寸和漂移设置。网页、Electron 和 Wallpaper Engine 首次默认 60 FPS，原生 Mac 版默认跟随显示器。视觉参考 Humans since 1982，代码与编舞为独立实现，非官方产品。
 
 ## macOS 通用版
 
-新增 macOS 13+ 菜单栏应用。Apple Silicon 与 Intel 共用一个 `ClockClock 24.app`。SwiftUI 设置面板可同时预览时钟，AppKit 管理桌面层，系统 WebKit 离线绘制原版钟面。支持主显示器或所有显示器，无需另装运行时。
+新增 macOS 13+ 菜单栏应用。Apple Silicon 与 Intel 共用一个 `ClockClock 24.app`。SwiftUI 设置面板可同时预览时钟，AppKit 管理桌面层，Core Animation 驱动指针和金属反光。支持主显示器或所有显示器，离线运行，无需另装运行时。
+
+**ProMotion** 默认生效。在“指针运动 → 动画帧率”选“跟随显示器”，每块屏幕按自己的刷新能力播放同一段编舞。120 Hz 的 ProMotion 屏在接电和电池供电时都以 120 FPS 为目标，实际帧率由 macOS 调节。指针停稳后不再逐帧绘制。可手动选择帧率或开启“省电”。
 
 在已安装 Xcode 命令行工具、Node.js 22.12+ 和 Python 3 的 Mac 上，从项目根目录执行以下命令。此构建无需 `npm ci`。
 
@@ -84,7 +86,7 @@ ZIP 是运输文件，需先解压。原生属性面板保留全部选项，帧�
 index.html / project.json / preview.jpg   兼容原项目的 Web 入口
 js/ / css/                               共用渲染、时间、动画与界面
 desktop/                                 Electron 主进程、隔离桥接、启动项与图标
-macos/                                   原生窗口、菜单栏、桌面层与 WebKit 宿主
+macos/                                   原生窗口、菜单栏、桌面层与 Core Animation 动画
 tests/                                   核心、浏览器和桌面应用测试
 tools/                                   开发服务器、打包与校验
 docs/                                    各平台说明、构建说明、历史验证
@@ -97,6 +99,6 @@ build/ / node_modules/                    构建中间文件和开发依赖，�
 
 ## 验证和限制
 
-当前范围记录在 [发布验证](docs/发布验证.zh-CN.md)。`npm test` 无第三方依赖，浏览器与 Electron 回归使用 Playwright，Mac 原生回归执行 `npm run test:macos`。构建步骤见 [构建说明](docs/构建说明.zh-CN.md)。
+当前范围记录在 [发布验证](docs/发布验证.zh-CN.md)。`npm test` 无第三方依赖，浏览器与 Electron 回归使用 Playwright，Mac 原生回归执行 `npm run test:macos`。macOS 14+ 可用 `npm run profile:macos` 采样动画。构建步骤见 [构建说明](docs/构建说明.zh-CN.md)。
 
 Windows 包未做商业代码签名，系统可能提示发布者未知。Intel Mac 真机、真正注销／重新登录、长期运行、多显示器与不同系统版本仍需各自环境验证。材质反射为程序近似，漂移不能保证防止 OLED 烧屏，长期闲置建议熄屏。

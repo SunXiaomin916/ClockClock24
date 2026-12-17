@@ -6,7 +6,7 @@ final class PreviewWindow: NSWindow {
     var handleKey: ((NSEvent) -> Bool)?
 
     init(settings: ClockSettings, demo: @escaping () -> Void) {
-        clock = ClockView(appearance: settings.preferences.appearance)
+        clock = ClockView(frame: .zero)
         let available = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1120, height: 720)
         let rect = NSRect(x: 0, y: 0, width: min(1120, available.width * 0.93),
                           height: min(730, available.height * 0.92))
@@ -38,13 +38,16 @@ final class PreviewWindow: NSWindow {
 final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     let settings: ClockSettings
     let desktop = Desktop()
+    let playback: ClockPlayback
+    private var energyMonitor: EnergyMonitor?
     private(set) var preview: PreviewWindow?
     private(set) var status: NSStatusItem?
     private var restoreInspector = true
     private var suspended: Set<Notification.Name> = []
 
-    init(settings: ClockSettings) {
+    init(settings: ClockSettings) throws {
         self.settings = settings
+        playback = try ClockPlayback(catalog: settings.catalog)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -64,14 +67,23 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         item.menu = menu
         status = item
         settings.onChange = { [weak self] in self?.sync() }
+        playback.onTick = { [weak self] in self?.render() }
+        energyMonitor = EnergyMonitor { [weak self] energy in self?.settings.energy = energy }
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
                      NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification,
                      NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(powerChanged), name: name, object: nil)
         }
-        for name in [NSApplication.didChangeScreenParametersNotification, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
-            NotificationCenter.default.addObserver(self, selector: #selector(resync), name: name, object: nil)
+        let notifications = NotificationCenter.default
+        for name in [NSNotification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            notifications.addObserver(self, selector: #selector(resync), name: name, object: nil)
+        }
+        notifications.addObserver(self, selector: #selector(screensChanged),
+                                  name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didChangeScreenNotification,
+                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+            notifications.addObserver(self, selector: #selector(visibilityChanged), name: name, object: nil)
         }
         sync()
         if !login && !CommandLine.arguments.contains("--autostart") { openSettings() }
@@ -87,20 +99,39 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         sync(resync: suspended.isEmpty)
     }
 
-    @objc private func resync() { sync(resync: true) }
-
-    private func sync(resync: Bool = false) {
-        let sleeping = !suspended.isEmpty
-        let preferences = settings.preferences
-        desktop.update(preferences, paused: sleeping || settings.paused, resync: resync) { [weak self] message in
-            self?.showError(message)
-        }
-        preview?.clock.set(preferences.appearance, paused: sleeping, resync: resync)
+    @objc private func resync() {
+        playback.timeChanged(format: settings.preferences.appearance.format)
+        render()
     }
 
-    private func showError(_ message: String) {
-        openSettings()
-        settings.error = message
+    @objc private func screensChanged() { sync() }
+
+    @objc private func visibilityChanged(_ note: Notification) {
+        guard note.object is PreviewWindow || note.object is DesktopWindow else { return }
+        // Defer until AppKit has committed window ordering and any display changes.
+        DispatchQueue.main.async { [weak self] in self?.render() }
+    }
+
+    private func sync(resync: Bool = false) {
+        desktop.update(settings.preferences)
+        render(force: resync)
+    }
+
+    private func render(force: Bool = false, demo: Bool = false) {
+        let screen = preview?.screen ?? NSScreen.screens.first
+        let display = ClockDisplay(screen)
+        if settings.display != display { settings.display = display }
+        do {
+            try playback.update(desktops: desktop.windows.values.map(\.clock), preview: preview?.clock,
+                                style: settings.preferences.appearance, energy: settings.energy,
+                                paused: settings.paused, suspended: !suspended.isEmpty, force: force, demo: demo)
+        } catch {
+            playback.stop()
+            if settings.error == nil {
+                settings.error = "无法加载时钟，请重新解压完整应用。\n" + error.localizedDescription
+                if preview == nil { openSettings() }
+            }
+        }
     }
 
     @objc func openSettings() { showWindow(inspector: true) }
@@ -112,13 +143,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         if preview == nil {
             let window = PreviewWindow(settings: settings, demo: { [weak self] in self?.play() })
             window.handleKey = { [weak self] event in self?.handleKey(event) ?? false }
-            window.clock.onFailure = { [weak self] message in self?.showError(message) }
             window.delegate = self
             preview = window
-            sync()
         }
         if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         preview?.makeKeyAndOrderFront(nil)
+        render()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -128,11 +158,16 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    func windowDidBecomeKey(_ notification: Notification) { settings.refreshLoginStatus() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        settings.refreshLoginStatus()
+        render()
+    }
 
     func windowWillClose(_ notification: Notification) {
+        preview?.clock.freeze(at: CACurrentMediaTime())
         preview = nil
         settings.fullScreen = false
+        render()
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) {
@@ -163,10 +198,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         return true
     }
 
-    @objc func play() {
-        preview?.clock.demo()
-        for window in desktop.windows.values { window.clock.demo() }
-    }
+    @objc func play() { if !settings.energy.minimal { render(demo: true) } }
 
     @objc func toggleWallpaper() { settings.preferences.wallpaper.toggle() }
     @objc func togglePause() { settings.paused.toggle() }
@@ -179,10 +211,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         }
     }
 
-    @objc private func reload() {
-        for window in desktop.windows.values { window.clock.loadClock() }
-        preview?.clock.loadClock()
-    }
+    @objc private func reload() { sync(resync: true) }
 
     @objc private func quit() { NSApp.terminate(nil) }
 
@@ -199,7 +228,7 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
         let wallpaper = settings.preferences.wallpaper
         add("ClockClock 24 设置…", #selector(openSettings), key: ",")
         add("打开时钟窗口", #selector(openClock))
-        add("播放一次编舞", #selector(play), enabled: preview != nil || (wallpaper && !settings.paused))
+        add("播放一次编舞", #selector(play), enabled: !settings.energy.minimal && (preview != nil || (wallpaper && !settings.paused)))
         menu.addItem(.separator())
         add("显示动态壁纸", #selector(toggleWallpaper), checked: wallpaper)
         add("暂停壁纸", #selector(togglePause), checked: settings.paused, enabled: wallpaper)
@@ -211,6 +240,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSWindowDelegate, NS
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        playback.stop()
+        energyMonitor = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         if let status { NSStatusBar.system.removeStatusItem(status) }

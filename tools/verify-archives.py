@@ -45,8 +45,27 @@ for file in sorted((root/'release').glob('*.zip')):
             magic,count=struct.unpack_from('>II',binary)
             assert magic==0xcafebabe and count==2
             assert {struct.unpack_from('>I',binary,8+20*i)[0] for i in range(count)}=={0x0100000c,0x01000007}
-            for resource in ['_CodeSignature/CodeResources','Resources/Web/index.html','Resources/Catalog.json','Resources/Web/js/app.js']:
-                assert base+resource in names, resource
+            resources=base+'Resources/'
+            assert base+'_CodeSignature/CodeResources' in names
+            assert not any(name.startswith(resources+'Web/') for name in names)
+            for script in ['glyphs.js','choreography.js','motion.js']:
+                assert resources+'Scripts/'+script in names, script
+            catalog=json.loads(z.read(resources+'Catalog.json'))
+            assert catalog['defaults']['fps']=='auto' and 'eco' in catalog['options']['fps']
+            assert len(catalog['themes'])==14 and len(catalog['patterns'])==12
+            for theme in catalog['themes']:
+                assets=theme['assets']
+                assert 'plate' in assets
+                for index,metal in enumerate(theme.get('metals') or [None,None]):
+                    if metal:
+                        assert 'shadow' in assets and metal in catalog['metals']
+                    else:
+                        assert str(index) in assets
+                for image in assets.values():
+                    assert resources+'Artwork/'+image in names, image
+            for atlas in catalog['metals'].values():
+                assert atlas['frames']%2==0 and atlas['frames']%atlas['columns']==0
+                assert resources+'Artwork/'+atlas['image'] in names
             assert 'ClockClock24-macOS/使用说明.txt' in names
         elif 'macOS' in file.name:
             assert sum(stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())>=10
