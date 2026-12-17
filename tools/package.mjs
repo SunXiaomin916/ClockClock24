@@ -3,13 +3,12 @@ import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
-import {packager} from '@electron/packager';
-import plist from 'plist';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const pkg=JSON.parse(await fs.readFile(path.join(root,'package.json'),'utf8'));
 const build=path.join(root,'build'),release=path.join(root,'release'),stage=path.join(build,'app');
 const selected=process.argv[2]||'all';
 async function packageApp(options){
+  const {packager}=await import('@electron/packager');
   for(let attempt=0;;attempt++){
     try{return await packager(options);}catch(error){
       if(attempt>=2||!['EPERM','EACCES'].includes(error.code)||error.syscall!=='rename')throw error;
@@ -58,6 +57,7 @@ if(!['wallpaper','source'].includes(selected)){
         // Packager uses posix.relative on Windows paths here; normalize the key
         // for Electron's macOS resource integrity lookup before local signing.
         const file=path.join(folder,'ClockClock 24.app','Contents','Info.plist');
+        const {default:plist}=await import('plist');
         const info=plist.parse(await fs.readFile(file,'utf8'));
         if(info.ElectronAsarIntegrity){const [value]=Object.values(info.ElectronAsarIntegrity);info.ElectronAsarIntegrity={'Resources/app.asar':value};}
         await fs.writeFile(file,plist.build(info));
@@ -77,7 +77,7 @@ if(selected==='all'||selected==='wallpaper'){
 }
 if(selected==='all'||selected==='source'){
   const folder=path.join(build,'ClockClock24-Source');await reset(folder);
-  for(const name of [...runtime,'project.json','desktop','tests','tools','docs','README.md','README.zh-CN.md','使用说明.txt','package.json','package-lock.json','.gitignore','.gitattributes'])await copy(name,folder);
+  for(const name of [...runtime,'project.json','desktop','macos','tests','tools','docs','README.md','README.zh-CN.md','使用说明.txt','package.json','package-lock.json','.gitignore','.gitattributes'])await copy(name,folder);
   await zip(folder,`ClockClock24-${pkg.version}-Source`);
 }
 console.log('Release output: '+release);

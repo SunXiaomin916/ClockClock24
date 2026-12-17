@@ -2,6 +2,8 @@
 import hashlib
 import json
 import posixpath
+import plistlib
+import struct
 import stat
 import zipfile
 from pathlib import Path
@@ -10,6 +12,7 @@ root=Path(__file__).resolve().parents[1]
 for file in sorted((root/'release').glob('*.zip')):
     manifest=json.loads(file.with_suffix('.manifest.json').read_text(encoding='utf-8'))
     assert hashlib.sha256(file.read_bytes()).hexdigest()==manifest['sha256'], file.name
+    assert file.with_suffix('.sha256').read_text(encoding='utf-8').strip()==f"{manifest['sha256']}  {file.name}", file.name
     with zipfile.ZipFile(file) as z:
         names=set(z.namelist())
         def resolve_link(target, visited=()):
@@ -34,7 +37,18 @@ for file in sorted((root/'release').glob('*.zip')):
                 assert resolved in names or resolved+'/' in names, resolved
             if info.filename.endswith('.command') or '/Contents/MacOS/' in info.filename:
                 assert mode & 0o111, info.filename
-        if 'macOS' in file.name:
+        if file.name.endswith('-macOS-universal.zip'):
+            base='ClockClock24-macOS/ClockClock 24.app/Contents/'
+            info=plistlib.loads(z.read(base+'Info.plist'))
+            assert info['LSUIElement'] and info['LSMinimumSystemVersion']=='13.0'
+            binary=z.read(base+'MacOS/'+info['CFBundleExecutable'])
+            magic,count=struct.unpack_from('>II',binary)
+            assert magic==0xcafebabe and count==2
+            assert {struct.unpack_from('>I',binary,8+20*i)[0] for i in range(count)}=={0x0100000c,0x01000007}
+            for resource in ['_CodeSignature/CodeResources','Resources/Web/index.html','Resources/Catalog.json','Resources/Web/js/app.js']:
+                assert base+resource in names, resource
+            assert 'ClockClock24-macOS/使用说明.txt' in names
+        elif 'macOS' in file.name:
             assert sum(stat.S_ISLNK(i.external_attr>>16) for i in z.infolist())>=10
             assert any(i.filename.endswith('安装到应用程序.command') for i in z.infolist())
         if 'WallpaperEngine' in file.name:
